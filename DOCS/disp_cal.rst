@@ -1,6 +1,9 @@
 .. |disp| image:: ../FIGS/disp.png
    :height: 400
 
+.. |picked| image:: ../FIGS/picked.png
+   :height: 340
+
 Dispersion Calculation and Picking
 ==================================
 
@@ -152,6 +155,8 @@ Detailed Operational Procedure
    point.
 6. **Experimental U-Net Assisted Picking (pick_ML)**: Click **pick_ML** to open
    the Pick Window:
+
+   |picked|
 
    - Click **Browse** to select a ``UNet(6)`` checkpoint (default
      ``models/unet1.pth``) and click **Model Load**.

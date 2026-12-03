@@ -10,12 +10,6 @@ UI Overview
 .. |pick| image:: ../FIGS/pick.png
    :height: 300
 
-.. note::
-
-   The UI screenshots below show the baseline layout. Updated screenshots
-   reflecting the three-column parameter unit tables and auxiliary controls
-   will be refreshed once the final release UI is frozen.
-
 Main Window
 -----------
 

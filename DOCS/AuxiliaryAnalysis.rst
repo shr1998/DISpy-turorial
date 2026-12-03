@@ -1,10 +1,15 @@
 Auxiliary Analysis
 ==================
 
+.. |auxiliary| image:: ../FIGS/auxiliary.png
+   :width: 100%
+
 The **Free Show** panel in the main window provides a **View** drop-down menu
 (``FK``, ``Sensitivity``, and ``Beamforming``) for spatial-spectral diagnostics
 and forward sensitivity analysis on the active cross-correlation gather or
 inverted velocity model.
+
+|auxiliary|
 
 F–K Analysis and Interactive Filtering (``FK``)
 -----------------------------------------------
