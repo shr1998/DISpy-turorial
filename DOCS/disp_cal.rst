@@ -1,199 +1,173 @@
 .. |disp| image:: ../FIGS/disp.png
-    :height: 400
+   :height: 400
 
-Disp_Cal
-==================================================
+Dispersion Calculation and Picking
+==================================
 
-1. Module Introduction
------------------
+Module Overview
+---------------
 
-The dispersion module is designed to extract surface-wave dispersion 
-characteristics from previously computed noise cross-correlation results. 
-It maintains structural consistency with the CrossCorrelation module and 
-adopts a modular three-panel layout, ensuring operational continuity 
-throughout the processing workflow.
+The dispersion module transforms noise cross-correlation gathers from the
+space–time domain into frequency–phase-velocity (:math:`f\text{-}v`) dispersion
+spectra and extracts dispersion curves manually or with U-Net assistance.
 
-The interface mainly consists of three functional components:
+DISpy supports **three GUI dispersion imaging methods** selectable from the
+method combo box (or ``disp.method`` in YAML):
 
-- Dispersion image visualization and manual picking window  
-- Dispersion parameter configuration window  
-- Automatic dispersion picking window  
+- ``Phaseshift`` — Phase-shift slant-stack transform (CuPy GPU with NumPy CPU fallback).
+- ``FK`` — 2D :math:`f\text{-}k` transform mapped onto the :math:`f\text{-}v` grid.
+- ``cc_fj`` — Frequency–Bessel (:math:`F\text{-}J`) cross-correlation dispersion imaging.
 
-Dispersion analysis must be performed after stable and reliable 
-cross-correlation results have been obtained. The module transforms 
-time-domain cross-correlation signals into frequency–velocity or 
-frequency–wavenumber domain representations, enabling quantitative 
-characterization of surface-wave propagation properties.
+In addition, ``MFJ_cal`` (modified frequency–Bessel) is implemented in
+``dispy/disp_cal.py`` for programmatic/benchmark workflows.
 
+Parameter Reference and Physical Units
+--------------------------------------
 
-2. Parameter Descriptions
------------------
+Parameters are configured in the ``disp`` section of the YAML file and shown
+in the **Disp Params** table (``KEY | Value | Unit``).
 
-**Range** (array)  
-  Specifies the spatial range or sub-array index range involved in 
-  dispersion energy calculation. For long DAS arrays, restricting 
-  the calculation range can significantly reduce computational load 
-  during parameter testing.
+When a DISpy CCF HDF5 file is loaded via **cc_load** (or computed in the same
+session), ``dispy/dispersion_params.py`` automatically inherits acquisition and
+array-geometry fields (``cc_len``, ``dr``, ``step``, ``c_range``,
+``samplerate``, ``samplerate_in_use``, ``delta``/``dt``) from the CCF metadata
+while keeping user dispersion search bounds (``fmin``, ``fmax``, ``vmin``,
+``vmax``, ``time_range``).
 
-**fmin** (float)  
-  Lower bound of the frequency band used in dispersion calculation.  
-  Helps suppress low-frequency noise and long-period interference.
+.. list-table:: ``disp`` Parameters and Units
+   :header-rows: 1
+   :widths: 22 16 18 44
 
-**fmax** (float)  
-  Upper bound of the frequency band used in dispersion calculation.  
-  A wider frequency range increases the number of sampling points 
-  and computational cost.
+   * - Parameter
+     - Type
+     - Physical Unit
+     - Description
+   * - ``range``
+     - list[int]
+     - channel index
+     - ``[start, end]`` range of virtual-source indices (relative to the first computed source) included in dispersion imaging.
+   * - ``fmin``
+     - float
+     - Hz
+     - Minimum frequency of the dispersion grid.
+   * - ``fmax``
+     - float
+     - Hz
+     - Maximum frequency of the dispersion grid.
+   * - ``df``
+     - float
+     - Hz
+     - Frequency grid increment.
+   * - ``vmin``
+     - float
+     - m/s
+     - Minimum phase velocity of the search grid.
+   * - ``vmax``
+     - float
+     - m/s
+     - Maximum phase velocity of the search grid.
+   * - ``dv``
+     - float
+     - m/s
+     - Phase-velocity grid increment.
+   * - ``dt``
+     - float
+     - s
+     - Working CCF sampling interval (``1 / samplerate_in_use``).
+   * - ``cc_len``
+     - float
+     - s
+     - Correlation window length of the input CCF gather.
+   * - ``time_range``
+     - float
+     - s
+     - One-sided lag window used for dispersion calculation.
+   * - ``dr``
+     - float
+     - m
+     - Receiver channel spacing.
+   * - ``c_range``
+     - int
+     - channels
+     - Subarray aperture length in channel intervals.
+   * - ``step``
+     - int
+     - channels
+     - Channel stride between adjacent virtual-source panels.
+   * - ``Part``
+     - str
+     - branch
+     - Lag branch used for dispersion imaging: ``causal``, ``noncausal`` (or ``acausal``), or ``both`` (``symmetric``).
+   * - ``method``
+     - str
+     - algorithm
+     - Dispersion imaging algorithm: ``Phaseshift``, ``FK``, or ``cc_fj``.
+   * - ``save_path``
+     - bool / str
+     - flag / path
+     - Whether/where to write intermediate dispersion outputs.
 
-**vmin** (int)  
-  Lower bound of the phase velocity search range.  
-  Should be estimated based on regional geological conditions.
-
-**vmax** (int)  
-  Upper bound of the phase velocity search range.  
-  Controls the maximum velocity displayed in the dispersion spectrum.
-
-**dv** (float)  
-  Sampling resolution along the phase velocity axis.  
-  Smaller values improve resolution but increase runtime and memory usage.
-
-**df** (float)  
-  Sampling resolution along the frequency axis.  
-  Higher resolution enhances image clarity but reduces computational efficiency.
-
-**dt** (float)  
-  Time sampling interval of the input cross-correlation data.  
-  Must remain consistent with the actual sampling interval.
-
-**cc_len** (int)  
-  Total time length of the input cross-correlation record.
-
-**time_range** (int)  
-  Effective time window used for dispersion analysis.  
-  Should fully cover the surface-wave arrival window.
-
-**dr** (float)  
-  Spatial sampling interval (channel spacing).  
-  Determines spatial coordinate calibration accuracy.
-
-**c_range** (int)  
-  Sub-array aperture length used in dispersion calculation.  
-  Influences energy focusing capability and resolution.
-
-**Part** (str)  
-  Specifies which branch of the cross-correlation function is used 
-  (causal or acausal). Selection should consider noise source distribution.
-
-**save_path** (str)  
-  Directory used to store dispersion energy spectra and picking results.
-
-
-Automatic Picking Parameters
-~~~~~~~~~~~~~~~~~~~~~~~~~
-
-**picker**  
-  A collection of control parameters for automatic picking strategy.
-
-**device** (str)  
-  Specifies execution device for automatic picking.  
-
-  - ``cuda`` — GPU acceleration  
-  - ``cpu`` — CPU execution  
-
-**weight_path** (str)  
-  Path to the trained neural network weight file used for 
-  automatic dispersion curve extraction.
-
-
-3. Workflow
------------------
+Workflow
+--------
 
 |disp|
 
-This section describes the operational procedure of the dispersion module, 
-from cross-correlation data loading to manual or automatic picking.
+.. list-table:: Dispersion Workflow Overview
+   :header-rows: 1
+   :widths: 28 72
 
-3.1 Workflow Overview
-~~~~~~~~~~~~~~~~~~~~~~~~~
+   * - Stage
+     - Core Function
+   * - Data Preparation
+     - Compute CC in the current session or load a saved CCF file (**cc_load**)
+   * - Parameter Loading
+     - Load ``disp`` settings from YAML (**Para load**) and verify inherited units
+   * - Method & Cut Selection
+     - Choose ``Phaseshift``, ``FK``, or ``cc_fj``; optionally toggle **USE CUT**
+   * - Dispersion Computation
+     - Run dispersion imaging (**Run DISP**) and inspect via **PlotDISP** / **last** / **next**
+   * - Curve Picking & QC
+     - Pick manually on **Disp Show** (**PICK**) or run U-Net assisted picking (**pick_ML**)
+   * - Export
+     - Save dispersion spectra (**save**) and picked curves (**Save disp** / text export)
 
-+----------------------------+----------------------------------------------+
-| Stage                      | Core Function                                |
-+============================+==============================================+
-| Data Preparation           | Load cross-correlation results               |
-+----------------------------+----------------------------------------------+
-| Parameter Verification     | Confirm calculation settings                 |
-+----------------------------+----------------------------------------------+
-| Method Selection           | Choose Phase Shift or F–K method             |
-+----------------------------+----------------------------------------------+
-| Dispersion Computation     | Generate dispersion energy spectrum          |
-+----------------------------+----------------------------------------------+
-| Visualization              | Display and adjust dispersion image          |
-+----------------------------+----------------------------------------------+
-| Picking                    | Manual or automatic curve extraction         |
-+----------------------------+----------------------------------------------+
-| Result Saving              | Export dispersion data                       |
-+----------------------------+----------------------------------------------+
+Detailed Operational Procedure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+1. **Data Preparation**: If cross-correlation was run in the same session,
+   the CCF cube is already in memory. Otherwise, click **cc_load** to open a
+   saved CCF HDF5 file (e.g., ``cc_temp.h5``).
+2. **Parameter Loading**: Click **Para load** to load the ``disp`` section of
+   your YAML file. Acquisition geometry fields are synchronized automatically
+   with the active CCF metadata.
+3. **USE CUT Toggle**: On the **Disp Show** toolbar, **USE CUT** (shown as
+   ``CUT ✔`` when enabled or ``CUT ✖`` when disabled) controls whether time-domain
+   cut points defined in the CC viewer are applied before computing dispersion
+   spectra.
+4. **Compute and Inspect**: Select the imaging method (``Phaseshift``, ``FK``,
+   or ``cc_fj``) and click **Run DISP**. Once finished, enter a channel index
+   or click **PlotDISP**, and browse panels with **last** / **next**.
+5. **Manual Picking**: Ensure **PICK** is enabled on the **Disp Show** toolbar.
+   Left-click to add dispersion points and right-click to delete the nearest
+   point.
+6. **Experimental U-Net Assisted Picking (pick_ML)**: Click **pick_ML** to open
+   the Pick Window:
 
-3.2 Detailed Operational Procedure
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+   - Click **Browse** to select a ``UNet(6)`` checkpoint (default
+     ``models/unet1.pth``) and click **Model Load**.
+   - Click **PICK** to segment dispersion energy bands and extract centerlines
+     via ``dispy/dispersion_centerline.py``.
+   - Use **PlotDISP**, **last**, and **next** to inspect the extracted points,
+     then return to the main **Disp Show** canvas for manual quality control
+     (extending truncated branches or removing spurious points) before
+     inversion.
 
-Data Preparation
-^^^^^^^^^^^^^^^^^^^^^^^^
+7. **Saving and Exporting**:
 
-Before dispersion calculation, cross-correlation data must be available.
-
-If cross-correlation was performed in the same DISpy session, 
-results are automatically linked. Otherwise, click ``cc_load`` 
-to manually import cross-correlation files.
-
-Parameter Verification
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-After data loading, verify all parameters in the configuration panel, 
-including spatial sampling, sub-array length, and processing range.
-
-Method Selection
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-DISpy currently provides two dispersion calculation methods:
-
-- Phase Shift method  
-- F–K method  
-- CC-FJpy 
-
-Users should select the appropriate method based on data quality 
-and research objectives.
-
-Dispersion Computation
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-Click ``Run DISP`` to start computation.  
-The progress bar beneath the visualization window displays runtime status.
-
-After completion, click ``Plot DISP`` to visualize the dispersion energy 
-spectrum at a specified channel or position.  
-Use ``last`` / ``next`` to browse adjacent locations.
-
-Visualization Adjustment
-^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Users may adjust display parameters such as colorbar range 
-or colormap to enhance clarity before saving results.
-
-Results are saved in raw dispersion data format rather than 
-direct image format.
-
-Manual Picking
-^^^^^^^^^^^^^^^^
-
-Enable picking mode via the ``pick`` button (green indicates active).  
-Users may manually select dispersion points directly on the image.
-
-Automatic Picking
-^^^^^^^^^^^^^^^^^^
-
-Open the Pick Window.
-
-1. Click ``Model Load`` to load the trained model.
-2. Click ``PICK`` to initiate automatic curve extraction.
-3. Use ``Plot DISP`` to visually inspect and validate results.
+   - Click **save** to export raw dispersion energy spectra and metadata to HDF5
+     (default ``disp_temp.h5``).
+   - Click **Save disp** to save picked dispersion curves to a pickle
+     dictionary (default ``pick_temp.pkl``). Picked curves can also be
+     exported as per-channel text files (``dispersion_<key>.txt``).
+   - Click **disp_load** to reload previously saved ``pick_temp.pkl`` and
+     ``disp_temp.h5`` files.
